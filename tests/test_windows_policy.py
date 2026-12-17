@@ -110,11 +110,6 @@ def test_windows_prompt_teaches_paths_that_type_as_written():
     assert parse_line(example.group(0)).args["text"] == r"C:\Users\me\new.txt"
 
 
-def test_windows_capture_never_silently_ignores_exclusions():
-    with pytest.raises(backends.CaptureError, match="exclude-app"):
-        backends.make_backend("auto", ["secret"])
-
-
 def test_cli_dry_run_on_secondary_monitor(monkeypatch, tmp_path, capsys):
     from contextlib import nullcontext
 

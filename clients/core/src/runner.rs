@@ -958,7 +958,7 @@ mod tests {
             // loop waits out the whole budget and says "timed out".
             let budget = Duration::from_secs(30);
             let mut clock = [0, 0, 0, 0].into_iter().map(Duration::from_secs);
-            let outcome = wait_for_task(&mut c, budget, || clock.next().unwrap_or(budget));
+            let outcome = wait_for_task(&mut c, budget, || clock.next().unwrap_or(budget), &mut |_| {});
             assert_eq!(outcome, Err(message.to_string()), "{client} {code}");
         }
     }

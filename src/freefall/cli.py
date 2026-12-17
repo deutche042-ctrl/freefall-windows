@@ -6,7 +6,6 @@ import argparse
 import asyncio
 import errno
 import json
-import os
 import shutil
 import socket
 import sys
