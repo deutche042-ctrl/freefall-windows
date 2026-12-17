@@ -30,8 +30,28 @@ env:
   RUST_TOOLCHAIN: "1.98.1"
 
 jobs:
+  # A tag must name the version the tree says (pyproject.toml, which
+  # tests/test_version.py ties to every other copy). Otherwise the MSI takes
+  # the tag's version while the app and the brain report the old one.
+  version:
+    name: version
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - name: The tag is v<pyproject.toml version>
+        run: |
+          want="v$(python3 -c 'import tomllib; print(tomllib.load(open("pyproject.toml", "rb"))["project"]["version"])')"
+          if [ "$GITHUB_REF_NAME" != "$want" ]; then
+            echo "::error::tag $GITHUB_REF_NAME does not match pyproject.toml ($want): bump the version files before tagging"
+            exit 1
+          fi
+
   appimage:
     name: appimage
+    needs: version
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
@@ -74,6 +94,7 @@ jobs:
   # runner of that architecture (windows-11-arm for Windows on ARM).
   msi:
     name: msi-${{ matrix.arch }}
+    needs: version
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     strategy:
@@ -113,6 +134,10 @@ jobs:
           if ($env:TAG -notmatch '^v(\d+\.\d+\.\d+)') { throw "tag $env:TAG is not vMAJOR.MINOR.PATCH" }
           $version = $Matches[1]
           clients/windows/packaging/build-msi.ps1 -HostPython python -Version $version -Arch $env:ARCH
+          # What the package ships: launchers, Start menu entry, PATH, setup
+          # pages (the v0.2.0 MSI had none of the first or the last two).
+          python -I scripts/ci/check_msi.py tables "clients/windows/packaging/out/Freefall-$version-$env:ARCH.msi"
+          if ($LASTEXITCODE -ne 0) { throw "the MSI is incomplete (see above)" }
           # Install it on this runner, check what a user sees, and remove it.
           clients/windows/packaging/check-msi.ps1 -Msi "clients/windows/packaging/out/Freefall-$version-$env:ARCH.msi" -Version $version -Setup "clients/windows/packaging/out/Freefall-Setup-$version-$env:ARCH.exe"
           New-Item -ItemType Directory -Force -Path out | Out-Null
@@ -129,7 +154,7 @@ jobs:
 
   release:
     name: draft-release
-    needs: [appimage, msi]
+    needs: [version, appimage, msi]
     # The Windows installers are what installed apps update to: a failed
     # AppImage build leaves that file out of the release instead of stopping it.
     if: ${{ !cancelled() && needs.msi.result == 'success' }}

@@ -243,6 +243,7 @@ def test_openai_crops_keep_a_full_screen_in_context(limit, expected):
         session = Mock()
         session.ring.wait_for = AsyncMock(side_effect=frames)
         session.ring.newest.side_effect = frames
+        session.frame_hold.return_value = None  # no frame is held
         backend = OpenAIRealtimeBackend(api_key="k")
         backend.keep_images = limit
         backend._ws = AsyncMock()
@@ -978,7 +979,7 @@ def live_confirm_session(monkeypatch):
     from freefall.safety.gate import SafetyGate, Verdict
     from freefall.server import dispatch
 
-    async def risky(self, cmd, frame=None, context="", under="", targets=(), held=()):
+    async def risky(self, cmd, frame=None, context="", under="", targets=(), held=(), app=None):
         return Verdict("confirm", "risk 0.90 >= 0.6", 0.9)
 
     monkeypatch.setattr(SafetyGate, "assess", risky)

@@ -864,6 +864,7 @@ impl Host {
             private,
             fake: false,
             seconds: 15 * 60,
+            yes: false,
         };
         let wake = self.wake.clone();
         let owner = self.owner.clone();
@@ -1012,10 +1013,6 @@ impl Host {
 /// A brain answers on the default address: its planner, or None. `owner`:
 /// the token of the brain we started, which serves only sessions proving it.
 fn answering(owner: Option<&Owner>) -> Option<Option<String>> {
-    let proof = match owner {
-        Some(o) => Some(o.prove().ok()?),
-        None => None,
-    };
     let a = Args {
         brain: DEFAULT_BRAIN_URL.into(),
         text: None,
@@ -1023,15 +1020,17 @@ fn answering(owner: Option<&Owner>) -> Option<Option<String>> {
         private: None,
         fake: true,
         seconds: 5,
+        yes: false,
     };
     let mut provider = None;
     let backends = fakes::backends(None).0;
-    runner::run_as_owner(
+    let mut hooks = RunHooks::fake();
+    hooks.owner_token = owner.map(|o| o.token().to_string());
+    runner::run_with_events(
         crate::CLIENT_NAME,
         &a,
         backends,
-        RunHooks::fake(),
-        proof,
+        hooks,
         |_| {},
         |e| {
             if let RunEvent::Session { provider: p, .. } = e {
@@ -1068,16 +1067,17 @@ fn run_task(id: u64, args: Args, stop: Arc<AtomicBool>, owner: Option<Arc<Owner>
                 }
                 events
             }),
+            // The app's own typed tasks: the user already picked the mode.
+            consent: None,
+            owner_token: owner.as_ref().map(|o| o.token().to_string()),
         };
         let wake = wake.clone();
         let steps = &mut steps;
-        let proof = owner.map(|o| o.prove()).transpose()?;
-        runner::run_as_owner(
+        runner::run_with_events(
             crate::CLIENT_NAME,
             &args,
             backends,
             hooks,
-            proof,
             |_| {},
             |e| {
                 let msgs = steps.on(&e, ms());
@@ -1157,9 +1157,6 @@ fn run_live(id: u64, owner: Arc<Owner>, inbox: Receiver<SessionInput>, confirms:
         crate::win::init()?;
         let backends = crate::win::backends(None, false)?;
         let monitor = crate::win::monitor::Monitor::start()?;
-        let (nonce, proof) = owner.prove()?;
-        let check = owner.clone();
-        let asked_nonce = nonce.clone();
         // Whether the last request was spoken (an utterance) or typed.
         let spoken = Arc::new(AtomicBool::new(false));
         let spoke = spoken.clone();
@@ -1167,10 +1164,7 @@ fn run_live(id: u64, owner: Arc<Owner>, inbox: Receiver<SessionInput>, confirms:
             brain: DEFAULT_BRAIN_URL.into(),
             mode: Mode::Drive,
             drive_consent: true,
-            owner: Some((nonce, proof)),
-            verify_owner: Some(Box::new(move |answer: Option<&str>| {
-                check.brain_answered(&asked_nonce, answer)
-            })),
+            owner_token: Some(owner.token().to_string()),
         };
         let hooks = SessionHooks {
             user_events: Box::new(move || monitor.drain()),

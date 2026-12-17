@@ -10,9 +10,14 @@ check all of that and remove it (check-msi.ps1). These tests read the files;
 the MSI is built and installed on Windows in CI.
 """
 
+import os
 import re
+import subprocess
+import sys
 import xml.etree.ElementTree as ET
 from pathlib import Path
+
+import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 PKG = ROOT / "clients/windows/packaging"
@@ -180,8 +185,10 @@ def test_freefall_brain_cmd_works_by_name_from_path():
     recognized". The installer puts only bin\\ on PATH, and the brain launcher
     sits one folder up. bin\\freefall-brain.cmd runs it, and the install check
     finds both commands on the new PATH and starts the brain by name."""
-    paths = [e.get("Value") for e in wxs().iter(f"{W}Environment") if e.get("Name") == "PATH"]
-    assert paths == ["[INSTALLFOLDER]bin"], "PATH gets bin\\ and nothing else"
+    envs = [e for e in wxs().iter(f"{W}Environment") if e.get("Name") == "PATH"]
+    assert [e.get("Value") for e in envs] == ["[INSTALLFOLDER]bin"], "PATH gets bin\\ and nothing else"
+    # The machine PATH, taken away on uninstall (public #1131).
+    assert envs[0].get("System") == "yes" and envs[0].get("Permanent") == "no"
     shim = (PKG / "bin" / "freefall-brain.cmd").read_text(encoding="utf-8")
     assert shim.isascii()
     code = [ln.strip() for ln in shim.splitlines() if ln.strip() and not ln.strip().lower().startswith("rem")]
@@ -198,6 +205,13 @@ def test_freefall_brain_cmd_works_by_name_from_path():
         '@("freefall-brain.cmd", "freefall-windows.exe")',
         'cmd.exe /d /c "freefall-brain.cmd --help"',
         "$env:Path = $OldPath",
+        # Public #1131: bin\ is on the machine PATH and gone after uninstall;
+        # by name, from a folder with no launcher, the installed copy answers.
+        "machine PATH is missing $BinDir",
+        "machine PATH still has $BinDir after uninstall",
+        "Push-Location -LiteralPath $env:TEMP",
+        "Pop-Location",
+        "$Want = Join-Path $BinDir $Name",
     ):
         assert needle in CHECK, needle
 
@@ -216,7 +230,7 @@ def test_the_launcher_starts_the_brain_once_and_runs_tasks_in_dry_run():
     # Says plainly, before anything, that the Windows preview does not act yet.
     notice = START.index("It does not click or type yet.")
     assert notice < START.index('"%CLIENT%"') and "plans each task and shows what it would do" in START
-    assert 'start "Freefall brain" /min "%HERE%freefall-brain.cmd"' in body
+    assert 'start "Freefall brain" /min "%HERE%freefall-brain.cmd" --only-named-hosted' in body
     # A typed task stays text: delayed expansion, quotes dropped, one argument.
     assert "setlocal EnableDelayedExpansion" in body and 'set "TASK=!TASK:"=!"' in body
     assert '"!CLIENT!" --text "!TASK!"' in body

@@ -65,6 +65,10 @@ def test_doctor_explains_a_missing_key(monkeypatch):
     assert len(fixes) == 1
     assert "No model is reachable" in fixes[0] and "fake:demo" in fixes[0]
     assert "offline 'local' checker" in doctor_notes(Config())[0]
+    assert "set OPENAI_API_KEY" in doctor_notes(Config())[0]
+    # A Gemini Decision checker names the key it reads.
+    note = doctor_notes(Config(decider="gemini-decision"))[0]
+    assert "gemini-decision has no key" in note and "set GEMINI_API_KEY" in note and "OPENAI" not in note
 
 
 def test_doctor_points_to_a_model_you_have_a_key_for(monkeypatch):
@@ -84,9 +88,11 @@ def test_serve_falls_back_to_local_decider(monkeypatch):
     _clear_keys(monkeypatch)
     cfg = Config(provider="fake:demo", decider="openai:gpt-6-luna")
     notes = serve_notes(cfg)
-    assert cfg.decider == "local" and len(notes) == 1 and "offline" in notes[0]
+    assert cfg.decider == "local" and "offline" in notes[0]
+    # public #1250: the speech-to-text without its key is off too, said once.
+    assert cfg.stt == "off" and len(notes) == 2 and "push to talk is off" in notes[1]
     cfg = Config(provider="openrouter:google/gemini-3.1-flash-lite", decider="local")
-    assert "OPENROUTER_API_KEY" in serve_notes(cfg)[0]
+    assert any("OPENROUTER_API_KEY" in n for n in serve_notes(cfg))
 
 
 @pytest.mark.parametrize("env", ["OPENAI_API_KEY", "TEST_OPENAI_KEY", None])
@@ -117,7 +123,7 @@ def test_serve_dictates_with_deepseek_only_when_it_is_the_planner(monkeypatch):
     assert any("deepseek:asr" in n for n in serve_notes(cfg)) and cfg.stt == "deepseek:asr"
     other = Config(provider="fake:demo", decider="local")  # voice never goes to a vendor the app did not name
     serve_notes(other)
-    assert other.stt == Config().stt
+    assert other.stt == "off"  # no OpenAI key: off, not DeepSeek (public #1250)
     monkeypatch.setenv("OPENAI_API_KEY", "x")
     cfg = Config(provider="deepseek:deepseek-flash", decider="local")
     serve_notes(cfg)
@@ -128,7 +134,8 @@ def test_serve_says_where_the_key_came_from(monkeypatch):
     _clear_keys(monkeypatch)
     monkeypatch.setenv("OPENROUTER_API_KEY", FAKE_OR_KEY)
     notes = serve_notes(Config(provider="openrouter:x/y", decider="local"))
-    assert notes == ["model openrouter:x/y uses OPENROUTER_API_KEY, from this environment"]
+    assert notes[-1] == "model openrouter:x/y uses OPENROUTER_API_KEY, from this environment"
+    assert len(notes) == 2 and "push to talk is off" in notes[0]  # no OpenAI key for speech (public #1250)
     assert not any("sk-or" in n for n in notes)
 
 
@@ -327,4 +334,4 @@ def test_voice_that_stays_on_this_mac_is_never_moved_to_deepseek(monkeypatch):
     monkeypatch.delenv("DEEPSEEK_API_KEY")
     cfg = Config(provider="deepseek:deepseek-flash", decider="local")
     serve_notes(cfg)
-    assert cfg.stt == Config().stt
+    assert cfg.stt == "off"  # nor OpenAI without its key (public #1250)

@@ -16,7 +16,16 @@ echo.
 
 rem Is a brain answering? --fake: fake backends, so the check installs no
 rem input hooks and captures nothing from the screen; without --text it only
-rem connects, and exits 0 when the brain answers.
+rem connects, and exits 0 when the brain answers and 1 when none does. Any
+rem other code (2, 4 and up, or negative when Windows cannot load or stops the
+rem client) means the client itself failed: stop and say so, never "ready".
+rem An ERRORLEVEL variable in the environment would hide the real code.
+set "ERRORLEVEL="
+rem The owner token of the brain this launcher starts (below). One left in
+rem the environment from elsewhere would make the client refuse every brain.
+set "FREEFALL_OWNER_TOKEN="
+set "FREEFALL_OWNER_BRAIN="
+if not exist "%CLIENT%" goto no_client
 "%CLIENT%" --fake >nul 2>&1
 if not errorlevel 1 goto running
 

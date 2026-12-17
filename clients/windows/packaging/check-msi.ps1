@@ -25,7 +25,7 @@
   Both msiexec logs are written next to the MSI.
 
 .EXAMPLE
-  pwsh clients/windows/packaging/check-msi.ps1 -Msi clients/windows/packaging/out/Freefall-0.2.0-x64.msi
+  pwsh clients/windows/packaging/check-msi.ps1 -Msi clients/windows/packaging/out/Freefall-0.3.0-x64.msi
 #>
 param(
   [Parameter(Mandatory = $true)] [string] $Msi,
@@ -268,12 +268,25 @@ Write-Host "Freefall.exe: a GUI program, no test hook"
 # What a user types in a new CMD window finds both commands on PATH (public
 # #1105: freefall-brain.cmd was only in the install folder, not on PATH). A new
 # terminal reads PATH from the registry; this process still has the old one.
+# The installer adds bin\ to the machine PATH (System="yes"), and the
+# uninstall takes it away again (public #1131).
+function Get-MachinePathEntries {
+  @(([Environment]::GetEnvironmentVariable("Path", "Machine") + "") -split ";" |
+    Where-Object { $_ } | ForEach-Object { $_.TrimEnd("\") })
+}
+$BinDir = Join-Path $InstallDir "bin"
+if ((Get-MachinePathEntries) -notcontains $BinDir) { throw "machine PATH is missing $BinDir" }
+# cmd.exe and where.exe look in the current folder before PATH: run from one
+# with no launcher in it, so only the installed copy can answer (public #1131).
+Push-Location -LiteralPath $env:TEMP
 $OldPath = $env:Path
 $env:Path = [Environment]::GetEnvironmentVariable("Path", "Machine") + ";" + [Environment]::GetEnvironmentVariable("Path", "User")
 try {
   foreach ($Name in @("freefall-brain.cmd", "freefall-windows.exe")) {
     $Found = @(& where.exe $Name 2>$null)
     if ($LASTEXITCODE -ne 0 -or -not $Found) { throw "$Name is not on PATH after install" }
+    $Want = Join-Path $BinDir $Name
+    if ($Found[0].Trim() -ne $Want) { throw "$Name resolves to '$($Found[0])', expected '$Want'" }
     Write-Host "on PATH: $Name -> $($Found[0])"
   }
   if ($CanRun) {
@@ -284,6 +297,7 @@ try {
   }
 } finally {
   $env:Path = $OldPath
+  Pop-Location
 }
 # The launchers keep CRLF line ends (cmd can miss a goto label in LF-only files).
 $Launcher = [IO.File]::ReadAllText((Join-Path $InstallDir "freefall.cmd"))

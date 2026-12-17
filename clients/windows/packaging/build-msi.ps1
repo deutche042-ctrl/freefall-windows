@@ -57,7 +57,7 @@ param(
   [ValidatePattern('^([0-9a-fA-F]{64})?$')] [string] $PythonSha256 = "",
   # A full Python of the same major.minor that runs pip (CI: actions/setup-python).
   [string] $HostPython = "python",
-  [ValidatePattern('^\d+\.\d+\.\d+$')] [string] $Version = "0.2.0",
+  [ValidatePattern('^\d+\.\d+\.\d+$')] [string] $Version = "0.3.0",
   [string] $WixVersion = "5.0.2"
 )
 
@@ -90,12 +90,16 @@ New-Item -ItemType Directory -Force -Path (Join-Path $Stage "bin"), (Join-Path $
 Write-Host "1/5 client (release)"
 # No build-machine paths in the binary: panic locations name the checkout
 # and the cargo registry (which holds the user name); map both to neutral names.
+# The C runtime is linked in (crt-static): a clean Windows has no Visual C++
+# runtime, and the v0.2.0 client, which needed VCRUNTIME140.dll, could not
+# start there. The CI runners have it installed, so only the import check
+# below catches that.
 $CargoHome = if ($env:CARGO_HOME) { $env:CARGO_HOME } else { Join-Path $HOME ".cargo" }
 $PreviousRustFlags = $env:RUSTFLAGS
 $ClientExe = $null
 $AppExe = $null
 try {
-  $env:RUSTFLAGS = "--remap-path-prefix=$Root=freefall --remap-path-prefix=$CargoHome=cargo"
+  $env:RUSTFLAGS = "-C target-feature=+crt-static --remap-path-prefix=$Root=freefall --remap-path-prefix=$CargoHome=cargo"
   # Cargo says where it put the binary (--target and CARGO_TARGET_DIR both
   # move it): the compiler-artifact messages for the two binaries.
   $Messages = @(cargo build --locked --release --manifest-path (Join-Path $Root "clients\Cargo.toml") `
@@ -121,6 +125,8 @@ if (-not $AppExe -or -not (Test-Path -LiteralPath $AppExe)) {
   throw "cargo did not report the Freefall app binary"
 }
 Copy-Item -LiteralPath $ClientExe -Destination (Join-Path $Stage "bin\freefall-windows.exe")
+& $HostPython -I (Join-Path $Root "scripts\ci\check_msi.py") imports (Join-Path $Stage "bin\freefall-windows.exe")
+if ($LASTEXITCODE -ne 0) { throw "the client needs a Visual C++ runtime DLL (see above)" }
 # The app sits in the install folder, beside brain\ (it starts
 # brain\python\python.exe from its own folder), not on PATH.
 Copy-Item -LiteralPath $AppExe -Destination (Join-Path $Stage "Freefall.exe")
