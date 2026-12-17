@@ -1,0 +1,2 @@
+# Reviewed false positives: commit:file:rule:line
+3d83be963d07b037b0b9b663162f4e7c23d42d79:clients/windows/src/app/bridge.rs:generic-api-key:305
