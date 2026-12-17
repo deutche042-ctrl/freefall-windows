@@ -363,6 +363,7 @@ KEY_ENV_FOR = {
     "vercel": "AI_GATEWAY_API_KEY",
 }
 
+
 def selected_key_report(cfg: Config) -> list[str]:
     """Plain words: the selected model, and whether its key is available. Never a key value."""
     lines = []
